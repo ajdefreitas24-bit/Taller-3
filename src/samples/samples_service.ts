@@ -25,6 +25,12 @@ export class SamplesService {
   private readonly logger = new Logger(SamplesService.name);
   private readonly samples = new Map<string, Sample>();
 
+  /**
+   * Initializes the in-memory inventory with one demonstration sample.
+   *
+   * The seeded record makes the API usable immediately after startup. It is
+   * reset together with the rest of the Map whenever the process restarts.
+   */
   constructor() {
     const initialSample: Sample = {
       id: 'sample-001',
@@ -39,13 +45,21 @@ export class SamplesService {
     this.samples.set(initialSample.id, initialSample);
   }
 
-  /** Returns all samples. */
+  /**
+   * Returns copies of all samples currently stored in memory.
+   * @returns A new array containing copies of every sample.
+   */
   findAll(): Sample[] {
     this.logger.log('Listed samples');
     return [...this.samples.values()].map((sample) => this.copySample(sample));
   }
 
-  /** Finds a sample by ID or throws a 404 exception. */
+  /**
+   * Finds a sample by its unique identifier.
+   * @param id Identifier of the sample to find.
+   * @returns A copy of the matching sample.
+   * @throws NotFoundException When no sample exists for the supplied identifier.
+   */
   findOne(id: string): Sample {
     const sample = this.samples.get(id);
 
@@ -57,7 +71,11 @@ export class SamplesService {
     return this.copySample(sample);
   }
 
-  /** Creates a sample and generates its unique ID. */
+  /**
+   * Creates a sample and assigns a UUID identifier.
+   * @param input Validated values for the new sample.
+   * @returns A copy of the newly stored sample.
+   */
   create(input: CreateSampleInput): Sample {
     const sample: Sample = {
       id: randomUUID(),
@@ -75,7 +93,14 @@ export class SamplesService {
     return this.copySample(sample);
   }
 
-  /** Updates only the fields supplied in the input. */
+  /**
+   * Partially updates an existing sample.
+   * @param id Identifier of the sample to update.
+   * @param input Fields to change. An empty object is rejected.
+   * @returns A copy of the updated sample.
+   * @throws NotFoundException When no sample exists for the supplied identifier.
+   * @throws BadRequestException When no fields are supplied for the update.
+   */
   update(id: string, input: UpdateSampleInput): Sample {
     const current = this.samples.get(id);
 
@@ -106,7 +131,12 @@ export class SamplesService {
     return this.copySample(updated);
   }
 
-  /** Deletes an existing sample or throws a 404 exception. */
+  /**
+   * Deletes an existing sample.
+   * @param id Identifier of the sample to delete.
+   * @returns Nothing.
+   * @throws NotFoundException When no sample exists for the supplied identifier.
+   */
   remove(id: string): void {
     if (!this.samples.has(id)) {
       this.logger.warn(`Sample not found for deletion: ${id}`);

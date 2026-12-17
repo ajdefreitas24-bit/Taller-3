@@ -2,12 +2,24 @@
 # THIS FILE WAS AUTOMATICALLY GENERATED (DO NOT MODIFY)
 # ------------------------------------------------------
 
+"""Values required to create a sample."""
 input CreateSampleInput {
+  """Non-empty description of the sample and collection context."""
   descripcion: String!
+
+  """Initial processing state of the sample."""
   estado: SampleStatus!
+
+  """UTC date and time when the sample was collected."""
   fechaRecoleccion: DateTime!
+
+  """One or more properties assigned to the sample."""
   propiedades: [SampleProperty!]!
+
+  """Sector where the sample was collected."""
   sector: SampleSector!
+
+  """Non-empty title describing the sample."""
   titulo: String!
 }
 
@@ -17,51 +29,122 @@ A date-time string at UTC, such as 2019-12-03T09:54:33Z, compliant with the date
 scalar DateTime
 
 type Mutation {
-  createSample(input: CreateSampleInput!): Sample!
-  deleteSample(id: ID!): Boolean!
-  updateSample(id: ID!, input: UpdateSampleInput!): Sample!
+  """Creates a new sample."""
+  createSample(
+    """Complete values for the new sample."""
+    input: CreateSampleInput!
+  ): Sample!
+
+  """Deletes a sample and returns true when successful."""
+  deleteSample(
+    """Identifier of the sample to delete."""
+    id: ID!
+  ): Boolean!
+
+  """Updates fields on an existing sample."""
+  updateSample(
+    """Identifier of the sample to update."""
+    id: ID!
+
+    """Fields to change; at least one field is required."""
+    input: UpdateSampleInput!
+  ): Sample!
 }
 
 type Query {
-  sample(id: ID!): Sample!
+  """Returns a sample identified by ID."""
+  sample(
+    """Globally unique sample identifier."""
+    id: ID!
+  ): Sample!
+
+  """Returns every registered sample."""
   samples: [Sample!]!
 }
 
+"""A sample registered in the inventory."""
 type Sample {
+  """Detailed description of the sample and its collection context."""
   descripcion: String!
+
+  """Current processing state of the sample."""
   estado: SampleStatus!
+
+  """UTC date and time when the sample was collected."""
   fechaRecoleccion: DateTime!
+
+  """Globally unique identifier assigned to the sample."""
   id: ID!
+
+  """Physical or analytical properties associated with the sample."""
   propiedades: [SampleProperty!]!
+
+  """Sector or location area where the sample was collected."""
   sector: SampleSector!
+
+  """Human-readable title describing the sample."""
   titulo: String!
 }
 
+"""Physical or analytical property assigned to a sample."""
 enum SampleProperty {
+  """The sample has a crystalline structure."""
   Crystalline
+
+  """The sample contains organic material."""
   Organic
+
+  """The sample exhibits radioactive activity."""
   Radioactive
+
+  """The sample contains volatile compounds."""
   Volatile
 }
 
+"""Sector where a sample was collected."""
 enum SampleSector {
+  """Northern crater collection area."""
   CRATER_NORTE
+
+  """Alpha underground collection area."""
   SUBSUELO_ALPHA
+
+  """Deep abyss collection area."""
   ZONA_ABISAL
 }
 
+"""Processing state of a sample."""
 enum SampleStatus {
+  """The sample has completed cataloging."""
   Cataloged
+
+  """The sample is no longer part of active inventory."""
   Decommissioned
+
+  """The sample is isolated pending review."""
   Quarantined
+
+  """The sample is being analyzed or scanned."""
   Scanning
 }
 
+"""Optional sample fields to update. At least one field must be supplied."""
 input UpdateSampleInput {
+  """Non-empty description of the sample and collection context."""
   descripcion: String
+
+  """Initial processing state of the sample."""
   estado: SampleStatus
+
+  """UTC date and time when the sample was collected."""
   fechaRecoleccion: DateTime
+
+  """One or more properties assigned to the sample."""
   propiedades: [SampleProperty!]
+
+  """Sector where the sample was collected."""
   sector: SampleSector
+
+  """Non-empty title describing the sample."""
   titulo: String
 }

@@ -14,46 +14,106 @@ import { LoggingInterceptor } from '../common/logging/logging.interceptor';
 @UseInterceptors(LoggingInterceptor)
 @Resolver(() => Sample)
 export class SamplesResolver {
+  /**
+   * Creates a resolver that delegates all sample operations to the service.
+   * @param samplesService Service containing the sample CRUD implementation.
+   */
   constructor(private readonly samplesService: SamplesService) {}
 
-  /** Lists all samples. */
+  /**
+   * Lists every currently registered sample.
+   * @returns Copies of all in-memory samples.
+   */
   @LogOperation('samples.list')
-  @Query(() => [Sample], { name: 'samples' })
+  @Query(() => [Sample], {
+    name: 'samples',
+    description: 'Returns every registered sample.',
+  })
   samples(): Sample[] {
     return this.samplesService.findAll();
   }
 
-  /** Finds a sample by ID. The service throws if it does not exist. */
-  @Query(() => Sample, { name: 'sample' })
-  sample(@Args('id', { type: () => ID }) id: string): Sample {
+  /**
+   * Finds one sample by its unique identifier.
+   * @param id Globally unique sample identifier.
+   * @returns The matching sample.
+   * @throws NotFoundException When no sample exists for the supplied identifier.
+   */
+  @Query(() => Sample, {
+    name: 'sample',
+    description: 'Returns a sample identified by ID.',
+  })
+  sample(
+    @Args('id', {
+      type: () => ID,
+      description: 'Globally unique sample identifier.',
+    })
+    id: string,
+  ): Sample {
     return this.samplesService.findOne(id);
   }
 
-  /** Creates a sample. */
+  /**
+   * Creates a sample from validated input values.
+   * @param input Complete values for the new sample.
+   * @returns The newly created sample, including its generated identifier.
+   */
   @LogOperation('samples.create')
-  @Mutation(() => Sample)
+  @Mutation(() => Sample, { description: 'Creates a new sample.' })
   createSample(
-    @Args('input', { type: () => CreateSampleInput })
+    @Args('input', {
+      type: () => CreateSampleInput,
+      description: 'Complete values for the new sample.',
+    })
     input: CreateSampleInput,
   ): Sample {
     return this.samplesService.create(input);
   }
 
-  /** Updates a sample. */
+  /**
+   * Applies a partial update to an existing sample.
+   * @param id Globally unique identifier of the sample to update.
+   * @param input Fields to change; at least one field is required.
+   * @returns The updated sample.
+   * @throws NotFoundException When the sample identifier does not exist.
+   * @throws BadRequestException When no fields are supplied.
+   */
   @LogOperation('samples.update')
-  @Mutation(() => Sample)
+  @Mutation(() => Sample, {
+    description: 'Updates fields on an existing sample.',
+  })
   updateSample(
-    @Args('id', { type: () => ID }) id: string,
-    @Args('input', { type: () => UpdateSampleInput })
+    @Args('id', {
+      type: () => ID,
+      description: 'Identifier of the sample to update.',
+    })
+    id: string,
+    @Args('input', {
+      type: () => UpdateSampleInput,
+      description: 'Fields to change; at least one field is required.',
+    })
     input: UpdateSampleInput,
   ): Sample {
     return this.samplesService.update(id, input);
   }
 
-  /** Deletes a sample and returns true when successful. */
+  /**
+   * Deletes an existing sample.
+   * @param id Globally unique identifier of the sample to remove.
+   * @returns `true` after the sample is successfully deleted.
+   * @throws NotFoundException When the sample identifier does not exist.
+   */
   @LogOperation('samples.delete')
-  @Mutation(() => Boolean)
-  deleteSample(@Args('id', { type: () => ID }) id: string): boolean {
+  @Mutation(() => Boolean, {
+    description: 'Deletes a sample and returns true when successful.',
+  })
+  deleteSample(
+    @Args('id', {
+      type: () => ID,
+      description: 'Identifier of the sample to delete.',
+    })
+    id: string,
+  ): boolean {
     this.samplesService.remove(id);
     return true;
   }

@@ -1,0 +1,67 @@
+# ------------------------------------------------------
+# THIS FILE WAS AUTOMATICALLY GENERATED (DO NOT MODIFY)
+# ------------------------------------------------------
+
+input CreateSampleInput {
+  descripcion: String!
+  estado: SampleStatus!
+  fechaRecoleccion: DateTime!
+  propiedades: [SampleProperty!]!
+  sector: SampleSector!
+  titulo: String!
+}
+
+"""
+A date-time string at UTC, such as 2019-12-03T09:54:33Z, compliant with the date-time format.
+"""
+scalar DateTime
+
+type Mutation {
+  createSample(input: CreateSampleInput!): Sample!
+  deleteSample(id: ID!): Boolean!
+  updateSample(id: ID!, input: UpdateSampleInput!): Sample!
+}
+
+type Query {
+  sample(id: ID!): Sample!
+  samples: [Sample!]!
+}
+
+type Sample {
+  descripcion: String!
+  estado: SampleStatus!
+  fechaRecoleccion: DateTime!
+  id: ID!
+  propiedades: [SampleProperty!]!
+  sector: SampleSector!
+  titulo: String!
+}
+
+enum SampleProperty {
+  Crystalline
+  Organic
+  Radioactive
+  Volatile
+}
+
+enum SampleSector {
+  CRATER_NORTE
+  SUBSUELO_ALPHA
+  ZONA_ABISAL
+}
+
+enum SampleStatus {
+  Cataloged
+  Decommissioned
+  Quarantined
+  Scanning
+}
+
+input UpdateSampleInput {
+  descripcion: String
+  estado: SampleStatus
+  fechaRecoleccion: DateTime
+  propiedades: [SampleProperty!]
+  sector: SampleSector
+  titulo: String
+}

@@ -1,0 +1,14 @@
+node_modules/
+dist/
+coverage/
+.agents
+.claude
+*.tsbuildinfo
+
+# Archivos locales con secretos
+.env
+.env.*
+!.env.example
+
+# Logs generados por npm
+npm-debug.log*

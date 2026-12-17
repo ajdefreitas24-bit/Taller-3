@@ -5,3 +5,6 @@ coverage/
 prisma/*.db
 prisma/*.db-journal
 npm-debug.log*
+*.tsbuildinfo
+.env.*
+!.env.example

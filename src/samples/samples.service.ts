@@ -10,10 +10,7 @@ import {
   EXPLORATION_SECTORS,
   SAMPLE_STATUSES,
   CreateSampleInput,
-  DetectedProperty,
-  ExplorationSector,
   SampleRecord,
-  SampleStatus,
   UpdateSampleInput,
 } from "./sample.types";
 import { SamplesRepository } from "./samples.repository";

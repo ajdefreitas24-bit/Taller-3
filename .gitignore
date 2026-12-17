@@ -1,10 +1,12 @@
 node_modules/
 dist/
 coverage/
+.agents
+.claude
 .env
-prisma/*.db
-prisma/*.db-journal
-npm-debug.log*
 *.tsbuildinfo
 .env.*
 !.env.example
+npm-debug.log*
+prisma/*.db
+prisma/*.db-journal

@@ -4,7 +4,6 @@ import {
   SampleRecord,
   UpdateSampleInput,
 } from "./sample.types";
-import { SamplesRepository } from "./samples.repository";
 import { SamplesService } from "./samples.service";
 
 describe("SamplesService", () => {

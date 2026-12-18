@@ -10,5 +10,9 @@ coverage/
 .env.*
 !.env.example
 
+# Base de datos local de Prisma
+prisma/*.db
+prisma/*.db-journal
+
 # Logs generados por npm
 npm-debug.log*

@@ -1,124 +1,96 @@
-# Taller-3
+# Planetary Exploration Catalog
 
-## API REST de muestras planetarias
+Servidor NestJS para catalogar muestras geológicas y anomalías biológicas de
+una base científica de exploración planetaria. La aplicación centraliza la
+configuración, persistencia y lógica de negocio.
 
-Servidor HTTP desarrollado con NestJS para consultar y administrar muestras
-geológicas y anomalías biológicas de una exploración planetaria. La API ofrece
-operaciones REST bajo `/samples`.
-
-Actualmente, `SamplesService` conserva los datos en memoria. Al iniciar el
-servidor se cargan dos muestras de ejemplo; los cambios hechos por la API se
-pierden al reiniciar el proceso. No se requiere ni está configurada una base de
-datos.
+Las muestras se persisten en SQLite mediante Prisma; no se pierden al reiniciar
+el servidor.
 
 ## Requisitos
 
-- Node.js y npm instalados. El proyecto no declara una versión mínima de Node.js
-  en `package.json`.
+- Node.js 20 o superior
+- npm
 
-## Instalación y ejecución
-
-Instala las dependencias desde la raíz del proyecto:
+## Inicio local
 
 ```bash
 npm install
-```
-
-### Desarrollo
-
-Inicia el servidor en modo de desarrollo con recarga automática:
-
-```bash
+Copy-Item .env.example .env
+npm run prisma:migrate
 npm run start:dev
 ```
 
-### Producción
+El servidor usa SQLite por defecto y escucha en `http://localhost:3000`. El
+endpoint `GET /health` sirve para comprobar que está activo.
 
-Compila la aplicación y ejecuta el JavaScript generado:
+## Configuración
 
-```bash
-npm run build
-node dist/main.js
-```
-
-También está disponible `npm run start`, que ejecuta el comando `nest start`
-definido en `package.json`.
-
-El servidor escucha en el puerto `3000` por defecto. Si se define la variable
-de entorno `PORT`, usa ese puerto.
-
-### Pruebas
-
-Los siguientes comandos corresponden a scripts definidos en `package.json`:
-
-```bash
-npm test                 # Pruebas unitarias y de integración HTTP
-npm run test:e2e         # Solo pruebas de integración HTTP
-npm run test:watch       # Jest en modo de observación
-npm run test:cov         # Pruebas con reporte de cobertura
-```
+| Variable       | Descripción                                  | Valor predeterminado    |
+| -------------- | -------------------------------------------- | ----------------------- |
+| `PORT`         | Puerto HTTP (1-65535)                        | `3000`                  |
+| `DATABASE_URL` | URL de conexión de Prisma                    | `file:./dev.db`         |
+| `CORS_ORIGINS` | Orígenes web permitidos, separados por comas | `http://localhost:3000` |
+| `NODE_ENV`     | Entorno de ejecución                         | `development`           |
 
 ## API REST
 
-URL base local: `http://localhost:3000`
+URL base local: `http://localhost:3000`.
 
-| Método | Ruta | Descripción | Respuesta exitosa |
-|---|---|---|---|
-| `GET` | `/samples` | Lista todas las muestras. | `200 OK` |
-| `GET` | `/samples/:id` | Consulta una muestra por su identificador. | `200 OK` |
-| `POST` | `/samples` | Crea una muestra. El servidor genera su `id`. | `201 Created` |
-| `PATCH` | `/samples/:id` | Actualiza parcialmente una muestra existente. | `200 OK` |
-| `DELETE` | `/samples/:id` | Elimina una muestra existente. | `204 No Content` |
+| Método   | Ruta           | Descripción                                          | Respuesta exitosa |
+| -------- | -------------- | ---------------------------------------------------- | ----------------- |
+| `GET`    | `/health`      | Comprueba que el servidor HTTP está activo.          | `200 OK`          |
+| `GET`    | `/samples`     | Lista todas las muestras.                            | `200 OK`          |
+| `GET`    | `/samples/:id` | Consulta una muestra por identificador.              | `200 OK`          |
+| `POST`   | `/samples`     | Crea una muestra; el identificador lo genera Prisma. | `201 Created`     |
+| `PATCH`  | `/samples/:id` | Actualiza parcialmente una muestra existente.        | `200 OK`          |
+| `DELETE` | `/samples/:id` | Elimina una muestra existente.                       | `204 No Content`  |
 
-Las rutas de consulta, actualización y eliminación responden `404 Not Found` si
-el identificador no corresponde a una muestra existente.
+## Modelo de muestra
 
-## Modelo de datos
+La respuesta REST representa una muestra con los siguientes campos:
 
-Todos los campos del modelo `Sample` son obligatorios en la entidad. En una
-solicitud `POST`, el cliente debe enviar todos los campos salvo `id`, que genera
-el servidor. En `PATCH`, todos los campos del cuerpo son opcionales; `id` no se
-puede modificar mediante los DTOs.
+| Campo                | Tipo JSON         | Obligatorio al crear | Descripción                                                        |
+| -------------------- | ----------------- | -------------------- | ------------------------------------------------------------------ |
+| `id`                 | `string`          | No; lo genera Prisma | Identificador único de la muestra.                                 |
+| `title`              | `string`          | Sí                   | Título descriptivo; no puede estar vacío.                          |
+| `description`        | `string`          | Sí                   | Descripción de la muestra; no puede estar vacía.                   |
+| `status`             | `string` enum     | Sí                   | Estado actual de análisis o catalogación.                          |
+| `detectedProperties` | `string[]` enum   | Sí                   | Propiedades detectadas; debe ser un arreglo no vacío.              |
+| `collectedAt`        | `string` de fecha | Sí                   | Fecha y hora válidas de recolección; se envía en formato ISO 8601. |
+| `sector`             | `string` enum     | Sí                   | Sector o bioma donde se recolectó la muestra.                      |
 
-| Campo | Tipo | Obligatorio | Descripción |
-|---|---|---:|---|
-| `id` | `string` | Sí (generado por el servidor) | Identificador único generado con `crypto.randomUUID()`. |
-| `title` | `string` | Sí en `POST`; opcional en `PATCH` | Título descriptivo de la muestra; no puede estar vacío. |
-| `description` | `string` | Sí en `POST`; opcional en `PATCH` | Descripción de la muestra y sus características conocidas; no puede estar vacía. |
-| `status` | `SampleStatus` | Sí en `POST`; opcional en `PATCH` | Estado actual de análisis o catalogación. |
-| `detectedProperties` | `DetectedProperty[]` | Sí en `POST`; opcional en `PATCH` | Propiedades detectadas; cuando se proporciona, debe ser un arreglo no vacío de valores permitidos. |
-| `collectedAt` | `Date` (JSON: cadena de fecha) | Sí en `POST`; opcional en `PATCH` | Fecha y hora de recolección. Debe ser una fecha válida, normalmente en formato ISO 8601. |
-| `sector` | `Sector` | Sí en `POST`; opcional en `PATCH` | Sector o bioma donde se recolectó la muestra. |
+En las solicitudes `PATCH`, todos los campos del cuerpo son opcionales. El
+identificador no se puede actualizar. Prisma también mantiene `createdAt` y
+`updatedAt` en el modelo persistente, pero esos campos no forman parte de la
+respuesta del adaptador REST.
 
-### Valores de los enums
+El esquema de persistencia se define en `prisma/schema.prisma`. Las propiedades
+detectadas se guardan en la tabla relacionada `SampleProperty`.
 
-**`SampleStatus`**
+### Valores permitidos
 
-| Valor | Descripción |
-|---|---|
-| `Quarantined` | La muestra está aislada por precaución. |
-| `Scanning` | La muestra está siendo analizada. |
-| `Cataloged` | La muestra fue analizada y catalogada. |
-| `Decommissioned` | La muestra quedó fuera de servicio. |
+**Estado (`status`)**
 
-**`DetectedProperty`**
+- `Quarantined`
+- `Scanning`
+- `Cataloged`
+- `Decommissioned`
 
-| Valor | Descripción |
-|---|---|
-| `Radioactive` | Indica actividad o material radiactivo. |
-| `Organic` | Indica presencia de materia orgánica. |
-| `Crystalline` | Indica una estructura cristalina. |
-| `Volatile` | Indica presencia de compuestos volátiles. |
+**Propiedades detectadas (`detectedProperties`)**
 
-**`Sector`**
+- `Radioactive`
+- `Organic`
+- `Crystalline`
+- `Volatile`
 
-| Valor | Descripción |
-|---|---|
-| `Cráter Norte` | Región del cráter ubicada al norte. |
-| `Subsuelo Alpha` | Zona de exploración subterránea Alpha. |
-| `Zona Abisal` | Región de exploración abisal. |
+**Sector (`sector`)**
 
-## Ejemplos
+- `Cráter Norte`
+- `Subsuelo Alpha`
+- `Zona Abisal`
+
+## Ejemplos HTTP
 
 ### Crear una muestra
 
@@ -135,11 +107,11 @@ Solicitud a `POST /samples`:
 }
 ```
 
-Respuesta `201 Created` (el valor de `id` se genera para cada muestra):
+Respuesta `201 Created` (el identificador es generado por Prisma):
 
 ```json
 {
-  "id": "9c2a8b31-5d44-4f5c-9e2a-7b6d1f3a8c40",
+  "id": "cm9z7q3d90000a1b2c3d4e5f6",
   "title": "Fragmento basáltico del cráter",
   "description": "Muestra de roca volcánica recolectada en una ladera.",
   "status": "Scanning",
@@ -152,7 +124,7 @@ Respuesta `201 Created` (el valor de `id` se genera para cada muestra):
 ### Actualizar una muestra
 
 `PATCH /samples/:id` acepta solo los campos que se desean cambiar. Por ejemplo,
-solicitud a `PATCH /samples/9c2a8b31-5d44-4f5c-9e2a-7b6d1f3a8c40`:
+solicitud a `PATCH /samples/cm9z7q3d90000a1b2c3d4e5f6`:
 
 ```json
 {
@@ -164,7 +136,7 @@ Respuesta `200 OK`:
 
 ```json
 {
-  "id": "9c2a8b31-5d44-4f5c-9e2a-7b6d1f3a8c40",
+  "id": "cm9z7q3d90000a1b2c3d4e5f6",
   "title": "Fragmento basáltico del cráter",
   "description": "Muestra de roca volcánica recolectada en una ladera.",
   "status": "Cataloged",
@@ -174,11 +146,42 @@ Respuesta `200 OK`:
 }
 ```
 
-## Errores comunes
+## Errores HTTP
 
-- `400 Bad Request`: el `ValidationPipe` global transforma y valida los DTOs.
-  La solicitud se rechaza si faltan campos requeridos, se envían valores fuera
-  de los enums, la fecha no es válida, el arreglo de propiedades detectadas está
-  vacío o se incluyen propiedades desconocidas.
-- `404 Not Found`: `SamplesService` lanza `NotFoundException` cuando se consulta,
-  actualiza o elimina una muestra cuyo `id` no existe.
+- `400 Bad Request`: el `ValidationPipe` global rechaza campos requeridos
+  ausentes, valores de enum inválidos, fechas incorrectas, arreglos vacíos de
+  propiedades detectadas y propiedades desconocidas.
+- `404 Not Found`: se devuelve cuando el identificador consultado, actualizado o
+  eliminado no existe.
+
+Las excepciones HTTP se formatean mediante `HttpExceptionFilter`.
+
+## Integración de REST y GraphQL
+
+El controlador REST delega las operaciones en `SamplesService`. La capa
+`SamplesRepository` es el único punto de acceso a Prisma. La arquitectura permite
+que otros adaptadores, como GraphQL, reutilicen el mismo servicio; el adaptador
+GraphQL no forma parte de esta rama.
+
+## Calidad y aspectos transversales
+
+- `LoggingInterceptor` registra método, ruta, resultado y duración para las
+  peticiones HTTP como preocupación transversal (AOP).
+- `HttpExceptionFilter` centraliza el formato y registro de errores HTTP.
+- `ValidationPipe` global transforma y valida los DTOs de entrada.
+- La configuración se carga desde `.env`; no se deben subir secretos.
+
+## Comandos
+
+```bash
+npm run start:dev       # modo desarrollo
+npm run build           # compilación
+npm run start:prod      # ejecutar la compilación
+npm run prisma:generate # generar cliente Prisma
+npm run prisma:migrate  # crear/actualizar la base local
+npm run prisma:studio   # explorar los datos con Prisma Studio
+npm test                # pruebas unitarias e integración HTTP
+npm run test:e2e        # pruebas de integración HTTP
+npm run test:watch      # Jest en modo de observación
+npm run test:cov        # reporte de cobertura
+```

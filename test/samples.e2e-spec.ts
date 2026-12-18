@@ -1,34 +1,128 @@
-import { INestApplication, ValidationPipe } from '@nestjs/common';
-import { Test, TestingModule } from '@nestjs/testing';
-import request = require('supertest');
-import { AppModule } from '../src/app.module';
-import { Sample } from '../src/samples/domain/entities/sample.entity';
-import { DetectedProperty } from '../src/samples/domain/enums/detected-property.enum';
-import { SampleStatus } from '../src/samples/domain/enums/sample-status.enum';
-import { Sector } from '../src/samples/domain/enums/sector.enum';
+import { randomUUID } from "node:crypto";
+import { INestApplication, ValidationPipe } from "@nestjs/common";
+import { Test, TestingModule } from "@nestjs/testing";
+import request = require("supertest");
+import { AppModule } from "../src/app.module";
+import { PrismaService } from "../src/prisma/prisma.service";
+import { DetectedProperty } from "../src/samples/domain/enums/detected-property.enum";
+import { SampleStatus } from "../src/samples/domain/enums/sample-status.enum";
+import { Sector } from "../src/samples/domain/enums/sector.enum";
+import {
+  CreateSampleInput,
+  SampleRecord,
+  UpdateSampleInput,
+} from "../src/samples/sample.types";
+import { SamplesRepository } from "../src/samples/samples.repository";
 
 /**
- * Pruebas de integración HTTP para los endpoints REST de muestras.
+ * Pruebas de integración HTTP para los endpoints REST y sus validaciones.
  */
-describe('SamplesController (e2e)', () => {
+describe("API HTTP (e2e)", () => {
   let app: INestApplication;
-  let existingSample: Sample;
-  const missingId = '00000000-0000-4000-8000-000000000000';
+  let existingSample: SampleRecord;
+  const sampleRecords = new Map<string, SampleRecord>();
+  const missingId = "sample-does-not-exist";
+
+  /**
+   * Crea un registro de muestra para usarlo como dato inicial de las pruebas.
+   *
+   * @param id Identificador asignado al registro.
+   * @returns Registro persistido simulado.
+   */
+  function makeSampleRecord(id: string): SampleRecord {
+    const now = new Date("2026-01-15T00:00:00.000Z");
+
+    return {
+      id,
+      title: "Muestra de integración",
+      description: "Muestra creada para probar la API HTTP.",
+      status: SampleStatus.Cataloged,
+      properties: [DetectedProperty.Crystalline],
+      collectedAt: now,
+      sector: Sector.NorthernCrater,
+      createdAt: now,
+      updatedAt: now,
+    };
+  }
+
+  /**
+   * Configura un repositorio en memoria para probar el flujo HTTP sin SQLite.
+   */
+  const repository = {
+    async getAll(): Promise<SampleRecord[]> {
+      return [...sampleRecords.values()];
+    },
+
+    async getById(id: string): Promise<SampleRecord | null> {
+      return sampleRecords.get(id) ?? null;
+    },
+
+    async create(input: CreateSampleInput): Promise<SampleRecord> {
+      const now = new Date();
+      const record: SampleRecord = {
+        id: randomUUID(),
+        ...input,
+        properties: [...input.properties],
+        collectedAt: new Date(input.collectedAt),
+        createdAt: now,
+        updatedAt: now,
+      };
+
+      sampleRecords.set(record.id, record);
+      return record;
+    },
+
+    async update(id: string, input: UpdateSampleInput): Promise<SampleRecord> {
+      const current = sampleRecords.get(id);
+
+      if (!current) {
+        throw new Error(`No existe la muestra ${id}`);
+      }
+
+      const updated: SampleRecord = {
+        ...current,
+        ...input,
+        properties: input.properties ?? current.properties,
+        collectedAt:
+          input.collectedAt === undefined
+            ? current.collectedAt
+            : new Date(input.collectedAt),
+        updatedAt: new Date(),
+      };
+
+      sampleRecords.set(id, updated);
+      return updated;
+    },
+
+    async delete(id: string): Promise<void> {
+      sampleRecords.delete(id);
+    },
+  };
 
   /**
    * Genera un cuerpo válido para crear una muestra mediante HTTP.
    *
-   * @returns Objeto JSON aceptado por CreateSampleDto.
+   * @returns Cuerpo JSON aceptado por CreateSampleDto.
    */
   function createSamplePayload(): Record<string, unknown> {
     return {
-      title: 'Muestra de integración',
-      description: 'Muestra creada durante una prueba HTTP.',
+      title: "Muestra de integración",
+      description: "Muestra creada durante una prueba HTTP.",
       status: SampleStatus.Scanning,
       detectedProperties: [DetectedProperty.Organic],
-      collectedAt: '2026-10-10T12:00:00.000Z',
+      collectedAt: "2026-10-10T12:00:00.000Z",
       sector: Sector.AbyssalZone,
     };
+  }
+
+  /**
+   * Reinicia los datos simulados antes de cada caso.
+   */
+  function resetSampleRecords(): void {
+    sampleRecords.clear();
+    existingSample = makeSampleRecord("sample-1");
+    sampleRecords.set(existingSample.id, existingSample);
+    sampleRecords.set("sample-2", makeSampleRecord("sample-2"));
   }
 
   /**
@@ -37,19 +131,19 @@ describe('SamplesController (e2e)', () => {
    * @param method Método HTTP que se probará.
    */
   async function expectMissingSample(
-    method: 'get' | 'patch' | 'delete',
+    method: "get" | "patch" | "delete",
   ): Promise<void> {
     const url = `/samples/${missingId}`;
 
-    if (method === 'get') {
+    if (method === "get") {
       await request(app.getHttpServer()).get(url).expect(404);
       return;
     }
 
-    if (method === 'patch') {
+    if (method === "patch") {
       await request(app.getHttpServer())
         .patch(url)
-        .send({ title: 'No existe' })
+        .send({ title: "No existe" })
         .expect(404);
       return;
     }
@@ -60,7 +154,12 @@ describe('SamplesController (e2e)', () => {
   beforeAll(async () => {
     const testingModule: TestingModule = await Test.createTestingModule({
       imports: [AppModule],
-    }).compile();
+    })
+      .overrideProvider(SamplesRepository)
+      .useValue(repository)
+      .overrideProvider(PrismaService)
+      .useValue({})
+      .compile();
 
     app = testingModule.createNestApplication();
     app.useGlobalPipes(
@@ -71,20 +170,26 @@ describe('SamplesController (e2e)', () => {
       }),
     );
     await app.init();
+  });
 
-    const response = await request(app.getHttpServer())
-      .get('/samples')
-      .expect(200);
-    existingSample = response.body[0] as Sample;
+  beforeEach(() => {
+    resetSampleRecords();
   });
 
   afterAll(async () => {
     await app.close();
   });
 
-  it('obtiene todas las muestras y una muestra por ID', async () => {
+  it("responde correctamente al health check", async () => {
+    await request(app.getHttpServer())
+      .get("/health")
+      .expect(200)
+      .expect({ status: "ok" });
+  });
+
+  it("obtiene todas las muestras y una muestra por ID", async () => {
     const allSamplesResponse = await request(app.getHttpServer())
-      .get('/samples')
+      .get("/samples")
       .expect(200);
     const sampleResponse = await request(app.getHttpServer())
       .get(`/samples/${existingSample.id}`)
@@ -92,33 +197,41 @@ describe('SamplesController (e2e)', () => {
 
     expect(allSamplesResponse.body).toHaveLength(2);
     expect(sampleResponse.body.id).toBe(existingSample.id);
+    expect(sampleResponse.body.detectedProperties).toEqual([
+      DetectedProperty.Crystalline,
+    ]);
   });
 
-  it('crea una muestra y transforma la fecha a una fecha válida', async () => {
+  it("crea una muestra y transforma la fecha a una fecha válida", async () => {
     const payload = createSamplePayload();
     const response = await request(app.getHttpServer())
-      .post('/samples')
+      .post("/samples")
       .send(payload)
       .expect(201);
 
     expect(response.body.id).toEqual(expect.any(String));
     expect(response.body.title).toBe(payload.title);
+    expect(response.body.detectedProperties).toEqual(
+      payload.detectedProperties,
+    );
     expect(response.body.collectedAt).toBe(payload.collectedAt);
+    expect(response.body.createdAt).toBeUndefined();
   });
 
-  it('actualiza parcialmente una muestra y conserva los demás campos', async () => {
+  it("actualiza parcialmente una muestra y conserva los demás campos", async () => {
     const response = await request(app.getHttpServer())
       .patch(`/samples/${existingSample.id}`)
-      .send({ title: 'Título actualizado por HTTP' })
+      .send({ title: "Título actualizado por HTTP" })
       .expect(200);
 
-    expect(response.body.title).toBe('Título actualizado por HTTP');
+    expect(response.body.title).toBe("Título actualizado por HTTP");
     expect(response.body.description).toBe(existingSample.description);
+    expect(response.body.detectedProperties).toEqual(existingSample.properties);
   });
 
-  it('elimina una muestra y responde con estado 204', async () => {
+  it("elimina una muestra y responde con estado 204", async () => {
     const createdResponse = await request(app.getHttpServer())
-      .post('/samples')
+      .post("/samples")
       .send(createSamplePayload())
       .expect(201);
 
@@ -130,46 +243,46 @@ describe('SamplesController (e2e)', () => {
       .expect(404);
   });
 
-  it('responde 404 al consultar una muestra inexistente', async () => {
-    await expectMissingSample('get');
+  it("responde 404 al consultar una muestra inexistente", async () => {
+    await expectMissingSample("get");
   });
 
-  it('responde 404 al editar una muestra inexistente', async () => {
-    await expectMissingSample('patch');
+  it("responde 404 al editar una muestra inexistente", async () => {
+    await expectMissingSample("patch");
   });
 
-  it('responde 404 al eliminar una muestra inexistente', async () => {
-    await expectMissingSample('delete');
+  it("responde 404 al eliminar una muestra inexistente", async () => {
+    await expectMissingSample("delete");
   });
 
-  it('rechaza campos obligatorios ausentes', async () => {
+  it("rechaza campos obligatorios ausentes", async () => {
     await request(app.getHttpServer())
-      .post('/samples')
-      .send({ title: 'Muestra incompleta' })
+      .post("/samples")
+      .send({ title: "Muestra incompleta" })
       .expect(400);
   });
 
   it.each([
-    ['status', 'NoEsUnEstado'],
-    ['sector', 'Sector Desconocido'],
-    ['detectedProperties', ['Propiedad Desconocida']],
-  ])('rechaza valores no permitidos en el enum %s', async (field, value) => {
+    ["status", "NoEsUnEstado"],
+    ["sector", "Sector Desconocido"],
+    ["detectedProperties", ["Propiedad Desconocida"]],
+  ])("rechaza valores no permitidos en el enum %s", async (field, value) => {
     await request(app.getHttpServer())
-      .post('/samples')
+      .post("/samples")
       .send({ ...createSamplePayload(), [field]: value })
       .expect(400);
   });
 
-  it('rechaza una fecha de recolección inválida', async () => {
+  it("rechaza una fecha de recolección inválida", async () => {
     await request(app.getHttpServer())
-      .post('/samples')
-      .send({ ...createSamplePayload(), collectedAt: 'fecha-inválida' })
+      .post("/samples")
+      .send({ ...createSamplePayload(), collectedAt: "fecha-inválida" })
       .expect(400);
   });
 
-  it('rechaza propiedades desconocidas por la configuración whitelist', async () => {
+  it("rechaza propiedades desconocidas por la configuración whitelist", async () => {
     await request(app.getHttpServer())
-      .post('/samples')
+      .post("/samples")
       .send({ ...createSamplePayload(), unexpectedField: true })
       .expect(400);
   });

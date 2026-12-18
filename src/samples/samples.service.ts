@@ -1,124 +1,176 @@
-import { randomUUID } from 'node:crypto';
-import { Injectable, NotFoundException } from '@nestjs/common';
-import { CreateSampleDto } from './dto/create-sample.dto';
-import { UpdateSampleDto } from './dto/update-sample.dto';
-import { Sample } from './domain/entities/sample.entity';
-import { DetectedProperty } from './domain/enums/detected-property.enum';
-import { SampleStatus } from './domain/enums/sample-status.enum';
-import { Sector } from './domain/enums/sector.enum';
+import {
+  BadRequestException,
+  Inject,
+  Injectable,
+  NotFoundException,
+} from "@nestjs/common";
+import { Prisma } from "@prisma/client";
+import {
+  DETECTED_PROPERTIES,
+  EXPLORATION_SECTORS,
+  SAMPLE_STATUSES,
+  CreateSampleInput,
+  SampleRecord,
+  UpdateSampleInput,
+} from "./sample.types";
+import { SamplesRepository } from "./samples.repository";
 
-/**
- * Gestiona las muestras mediante almacenamiento en memoria.
- *
- * La lógica de aplicación se mantiene separada del controlador HTTP para
- * facilitar su reutilización desde otros adaptadores.
- */
 @Injectable()
 export class SamplesService {
-  private readonly samples = new Map<string, Sample>();
+  constructor(
+    @Inject(SamplesRepository)
+    private readonly samplesRepository: Pick<
+      SamplesRepository,
+      "getAll" | "getById" | "create" | "update" | "delete"
+    >,
+  ) {}
 
   /**
-   * Inicializa el servicio con ejemplos de muestras.
+   * Returns the complete catalog, shared by REST and GraphQL adapters.
    */
-  constructor() {
-    const samples = [
-      new Sample({
-        id: randomUUID(),
-        title: 'Fragmento basáltico del cráter',
-        description: 'Muestra de roca volcánica recolectada en una ladera.',
-        status: SampleStatus.Cataloged,
-        detectedProperties: [DetectedProperty.Crystalline],
-        collectedAt: new Date('2025-03-14T09:30:00.000Z'),
-        sector: Sector.NorthernCrater,
-      }),
-      new Sample({
-        id: randomUUID(),
-        title: 'Depósito orgánico subterráneo',
-        description: 'Material orgánico hallado durante una perforación.',
-        status: SampleStatus.Quarantined,
-        detectedProperties: [
-          DetectedProperty.Organic,
-          DetectedProperty.Volatile,
-        ],
-        collectedAt: new Date('2025-06-22T16:45:00.000Z'),
-        sector: Sector.AlphaSubsurface,
-      }),
-    ];
-
-    for (const sample of samples) {
-      this.samples.set(sample.id, sample);
-    }
+  getAll(): Promise<SampleRecord[]> {
+    return this.samplesRepository.getAll();
   }
 
   /**
-   * Devuelve todas las muestras registradas.
-   *
-   * @returns Lista de muestras.
+   * Returns a sample or raises a not-found error.
    */
-  findAll(): Sample[] {
-    return Array.from(this.samples.values());
-  }
-
-  /**
-   * Busca una muestra por su identificador.
-   *
-   * @param id Identificador único de la muestra.
-   * @returns La muestra encontrada.
-   * @throws NotFoundException Si no existe una muestra con ese identificador.
-   */
-  findOne(id: string): Sample {
-    const sample = this.samples.get(id);
-
+  async getById(id: string): Promise<SampleRecord> {
+    const sample = await this.samplesRepository.getById(id);
     if (!sample) {
-      throw new NotFoundException(`No se encontró la muestra con ID "${id}".`);
+      throw new NotFoundException(`Sample "${id}" was not found`);
     }
-
     return sample;
   }
 
   /**
-   * Registra una muestra y genera su identificador único.
-   *
-   * @param createSampleDto Datos validados de la nueva muestra.
-   * @returns La muestra creada.
+   * Validates and creates a sample.
    */
-  create(createSampleDto: CreateSampleDto): Sample {
-    const sample = new Sample({
-      id: randomUUID(),
-      ...createSampleDto,
+  create(input: CreateSampleInput): Promise<SampleRecord> {
+    this.validateInput(input, true);
+    return this.samplesRepository.create({
+      ...input,
+      title: input.title.trim(),
+      properties: [...new Set(input.properties)],
+      collectedAt: this.parseDate(input.collectedAt),
     });
-
-    this.samples.set(sample.id, sample);
-    return sample;
   }
 
   /**
-   * Actualiza únicamente los campos proporcionados para una muestra.
-   *
-   * @param id Identificador único de la muestra.
-   * @param updateSampleDto Campos que se actualizarán.
-   * @returns La muestra actualizada.
-   * @throws NotFoundException Si no existe una muestra con ese identificador.
+   * Validates and updates an existing sample.
    */
-  update(id: string, updateSampleDto: UpdateSampleDto): Sample {
-    const currentSample = this.findOne(id);
-    const updatedSample = new Sample({
-      ...currentSample,
-      ...updateSampleDto,
-    });
+  async update(id: string, input: UpdateSampleInput): Promise<SampleRecord> {
+    this.validateInput(input, false);
+    await this.getById(id);
 
-    this.samples.set(id, updatedSample);
-    return updatedSample;
+    try {
+      return await this.samplesRepository.update(id, {
+        ...input,
+        ...(input.title !== undefined && { title: input.title.trim() }),
+        ...(input.properties !== undefined && {
+          properties: [...new Set(input.properties)],
+        }),
+        ...(input.collectedAt !== undefined && {
+          collectedAt: this.parseDate(input.collectedAt),
+        }),
+      });
+    } catch (error) {
+      this.rethrowMissingRecord(error, id);
+    }
   }
 
   /**
-   * Elimina una muestra existente.
-   *
-   * @param id Identificador único de la muestra.
-   * @throws NotFoundException Si no existe una muestra con ese identificador.
+   * Deletes an existing sample and its related detected properties.
    */
-  remove(id: string): void {
-    this.findOne(id);
-    this.samples.delete(id);
+  async delete(id: string): Promise<void> {
+    await this.getById(id);
+    try {
+      await this.samplesRepository.delete(id);
+    } catch (error) {
+      this.rethrowMissingRecord(error, id);
+    }
+  }
+
+  private validateInput(
+    input: CreateSampleInput | UpdateSampleInput,
+    required: boolean,
+  ): void {
+    if (required || input.title !== undefined) {
+      if (typeof input.title !== "string" || !input.title.trim()) {
+        throw new BadRequestException("title must not be empty");
+      }
+    }
+    if (required || input.description !== undefined) {
+      if (typeof input.description !== "string" || !input.description.trim()) {
+        throw new BadRequestException("description must not be empty");
+      }
+    }
+    if (
+      input.status !== undefined &&
+      !this.isOneOf(SAMPLE_STATUSES, input.status)
+    ) {
+      throw new BadRequestException(
+        `status must be one of: ${SAMPLE_STATUSES.join(", ")}`,
+      );
+    }
+    if (
+      input.sector !== undefined &&
+      !this.isOneOf(EXPLORATION_SECTORS, input.sector)
+    ) {
+      throw new BadRequestException(
+        `sector must be one of: ${EXPLORATION_SECTORS.join(", ")}`,
+      );
+    }
+    if (input.properties !== undefined) {
+      if (
+        !Array.isArray(input.properties) ||
+        input.properties.length === 0 ||
+        !input.properties.every((value) =>
+          this.isOneOf(DETECTED_PROPERTIES, value),
+        )
+      ) {
+        throw new BadRequestException(
+          `properties must be a non-empty array containing only: ${DETECTED_PROPERTIES.join(", ")}`,
+        );
+      }
+    } else if (required) {
+      throw new BadRequestException("properties must be an array");
+    }
+    if (
+      required &&
+      (input.status === undefined || input.sector === undefined)
+    ) {
+      throw new BadRequestException("status and sector are required");
+    }
+    if (input.collectedAt !== undefined) {
+      this.parseDate(input.collectedAt);
+    } else if (required) {
+      throw new BadRequestException("collectedAt is required");
+    }
+  }
+
+  private parseDate(value: Date | string): Date {
+    const date = value instanceof Date ? value : new Date(value);
+    if (Number.isNaN(date.getTime())) {
+      throw new BadRequestException("collectedAt must be a valid date");
+    }
+    return date;
+  }
+
+  private isOneOf<const Values extends readonly string[]>(
+    values: Values,
+    value: unknown,
+  ): value is Values[number] {
+    return typeof value === "string" && values.includes(value);
+  }
+
+  private rethrowMissingRecord(error: unknown, id: string): never {
+    if (
+      error instanceof Prisma.PrismaClientKnownRequestError &&
+      error.code === "P2025"
+    ) {
+      throw new NotFoundException(`Sample "${id}" was not found`);
+    }
+    throw error;
   }
 }

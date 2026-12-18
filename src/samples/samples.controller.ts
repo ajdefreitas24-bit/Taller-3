@@ -8,54 +8,68 @@ import {
   Param,
   Patch,
   Post,
-} from '@nestjs/common';
-import { CreateSampleDto } from './dto/create-sample.dto';
-import { UpdateSampleDto } from './dto/update-sample.dto';
-import { Sample } from './domain/entities/sample.entity';
-import { SamplesService } from './samples.service';
+} from "@nestjs/common";
+import { Sample } from "./domain/entities/sample.entity";
+import { CreateSampleDto } from "./dto/create-sample.dto";
+import { UpdateSampleDto } from "./dto/update-sample.dto";
+import {
+  CreateSampleInput,
+  SampleRecord,
+  UpdateSampleInput,
+} from "./sample.types";
+import { SamplesService } from "./samples.service";
 
 /**
- * Expone las operaciones REST para administrar muestras.
+ * Adapta las solicitudes HTTP al servicio compartido de muestras.
  */
-@Controller('samples')
+@Controller("samples")
 export class SamplesController {
   /**
-   * Crea el controlador con el servicio de muestras.
+   * Crea el controlador con el servicio de aplicación de muestras.
    *
-   * @param samplesService Servicio que contiene la lógica de aplicación.
+   * @param samplesService Servicio compartido por los adaptadores.
    */
   constructor(private readonly samplesService: SamplesService) {}
 
   /**
-   * Obtiene todas las muestras registradas.
+   * Obtiene todas las muestras.
    *
-   * @returns Lista de muestras.
+   * @returns Lista de muestras en el formato de la API REST.
    */
   @Get()
-  findAll(): Sample[] {
-    return this.samplesService.findAll();
+  async findAll(): Promise<Sample[]> {
+    const records = await this.samplesService.getAll();
+    return records.map((record) => this.toEntity(record));
   }
 
   /**
-   * Obtiene una muestra por su identificador.
+   * Busca una muestra por su identificador.
    *
    * @param id Identificador único de la muestra.
    * @returns La muestra solicitada.
    */
-  @Get(':id')
-  findOne(@Param('id') id: string): Sample {
-    return this.samplesService.findOne(id);
+  @Get(":id")
+  async findOne(@Param("id") id: string): Promise<Sample> {
+    const record = await this.samplesService.getById(id);
+    return this.toEntity(record);
   }
 
   /**
-   * Registra una muestra nueva.
+   * Crea una muestra y delega su persistencia al servicio compartido.
    *
-   * @param createSampleDto Datos validados para crear la muestra.
+   * @param createSampleDto Datos validados de la nueva muestra.
    * @returns La muestra creada.
    */
   @Post()
-  create(@Body() createSampleDto: CreateSampleDto): Sample {
-    return this.samplesService.create(createSampleDto);
+  async create(@Body() createSampleDto: CreateSampleDto): Promise<Sample> {
+    const { detectedProperties, ...sampleFields } = createSampleDto;
+    const input: CreateSampleInput = {
+      ...sampleFields,
+      properties: detectedProperties,
+    };
+    const record = await this.samplesService.create(input);
+
+    return this.toEntity(record);
   }
 
   /**
@@ -65,12 +79,21 @@ export class SamplesController {
    * @param updateSampleDto Campos que se actualizarán.
    * @returns La muestra actualizada.
    */
-  @Patch(':id')
-  update(
-    @Param('id') id: string,
+  @Patch(":id")
+  async update(
+    @Param("id") id: string,
     @Body() updateSampleDto: UpdateSampleDto,
-  ): Sample {
-    return this.samplesService.update(id, updateSampleDto);
+  ): Promise<Sample> {
+    const { detectedProperties, ...sampleFields } = updateSampleDto;
+    const input: UpdateSampleInput = {
+      ...sampleFields,
+      ...(detectedProperties !== undefined && {
+        properties: detectedProperties,
+      }),
+    };
+    const record = await this.samplesService.update(id, input);
+
+    return this.toEntity(record);
   }
 
   /**
@@ -78,9 +101,27 @@ export class SamplesController {
    *
    * @param id Identificador único de la muestra.
    */
-  @Delete(':id')
+  @Delete(":id")
   @HttpCode(HttpStatus.NO_CONTENT)
-  remove(@Param('id') id: string): void {
-    this.samplesService.remove(id);
+  async remove(@Param("id") id: string): Promise<void> {
+    await this.samplesService.delete(id);
+  }
+
+  /**
+   * Convierte el registro compartido al modelo público de REST.
+   *
+   * @param record Registro devuelto por el servicio y el repositorio.
+   * @returns Entidad serializable con `detectedProperties`.
+   */
+  private toEntity(record: SampleRecord): Sample {
+    return new Sample({
+      id: record.id,
+      title: record.title,
+      description: record.description,
+      status: record.status,
+      detectedProperties: record.properties,
+      collectedAt: record.collectedAt,
+      sector: record.sector,
+    });
   }
 }

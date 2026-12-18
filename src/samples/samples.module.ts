@@ -1,12 +1,11 @@
-import { Module } from '@nestjs/common';
-import { SamplesController } from './samples.controller';
-import { SamplesService } from './samples.service';
+import { Module } from "@nestjs/common";
+import { SamplesController } from "./samples.controller";
+import { SamplesRepository } from "./samples.repository";
+import { SamplesService } from "./samples.service";
 
-/**
- * Agrupa los componentes de la funcionalidad de muestras.
- */
 @Module({
   controllers: [SamplesController],
-  providers: [SamplesService],
+  providers: [SamplesRepository, SamplesService],
+  exports: [SamplesService],
 })
 export class SamplesModule {}

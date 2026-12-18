@@ -1,130 +1,142 @@
-import { NotFoundException } from '@nestjs/common';
-import { CreateSampleDto } from './dto/create-sample.dto';
-import { UpdateSampleDto } from './dto/update-sample.dto';
-import { DetectedProperty } from './domain/enums/detected-property.enum';
-import { SampleStatus } from './domain/enums/sample-status.enum';
-import { Sector } from './domain/enums/sector.enum';
-import { SamplesService } from './samples.service';
+import { BadRequestException, NotFoundException } from "@nestjs/common";
+import {
+  CreateSampleInput,
+  SampleRecord,
+  UpdateSampleInput,
+} from "./sample.types";
+import { SamplesService } from "./samples.service";
+import { DetectedProperty } from "./domain/enums/detected-property.enum";
+import { SampleStatus } from "./domain/enums/sample-status.enum";
+import { Sector } from "./domain/enums/sector.enum";
 
 /**
- * Pruebas unitarias de las operaciones de aplicación del servicio de muestras.
+ * Pruebas unitarias de las reglas de aplicación del servicio de muestras.
  */
-describe('SamplesService', () => {
+describe("SamplesService", () => {
+  const sample: SampleRecord = {
+    id: "sample-1",
+    title: "Muestra de prueba",
+    description: "Descripción de la muestra de prueba.",
+    status: SampleStatus.Cataloged,
+    properties: [DetectedProperty.Crystalline],
+    collectedAt: new Date("2026-01-15T00:00:00.000Z"),
+    sector: Sector.NorthernCrater,
+    createdAt: new Date("2026-01-15T00:00:00.000Z"),
+    updatedAt: new Date("2026-01-15T00:00:00.000Z"),
+  };
+
+  const repository = {
+    getAll: jest.fn<Promise<SampleRecord[]>, []>(),
+    getById: jest.fn<Promise<SampleRecord | null>, [string]>(),
+    create: jest.fn<Promise<SampleRecord>, [CreateSampleInput]>(),
+    update: jest.fn<Promise<SampleRecord>, [string, UpdateSampleInput]>(),
+    delete: jest.fn<Promise<void>, [string]>(),
+  };
+
   let samplesService: SamplesService;
 
-  /**
-   * Construye datos válidos para crear una muestra en las pruebas.
-   *
-   * @param overrides Valores que reemplazan los datos predeterminados.
-   * @returns DTO completo de creación.
-   */
-  function createSampleDto(
-    overrides: Partial<CreateSampleDto> = {},
-  ): CreateSampleDto {
-    return {
-      title: 'Muestra de prueba',
-      description: 'Muestra utilizada para las pruebas del servicio.',
-      status: SampleStatus.Scanning,
-      detectedProperties: [DetectedProperty.Organic],
-      collectedAt: new Date('2026-10-10T12:00:00.000Z'),
-      sector: Sector.AbyssalZone,
-      ...overrides,
-    };
-  }
-
   beforeEach(() => {
-    samplesService = new SamplesService();
+    jest.clearAllMocks();
+    samplesService = new SamplesService(repository);
+    repository.getAll.mockResolvedValue([sample]);
+    repository.getById.mockResolvedValue(sample);
+    repository.create.mockResolvedValue(sample);
+    repository.update.mockResolvedValue(sample);
+    repository.delete.mockResolvedValue();
   });
 
-  it('lista todas las muestras iniciales', () => {
-    expect(samplesService.findAll()).toHaveLength(2);
+  it("lista todas las muestras mediante el repositorio", async () => {
+    await expect(samplesService.getAll()).resolves.toEqual([sample]);
+    expect(repository.getAll).toHaveBeenCalledTimes(1);
   });
 
-  it('encuentra una muestra existente por su ID', () => {
-    const expectedSample = samplesService.findAll()[0];
-
-    expect(samplesService.findOne(expectedSample.id)).toBe(expectedSample);
+  it("busca una muestra existente por su identificador", async () => {
+    await expect(samplesService.getById(sample.id)).resolves.toBe(sample);
   });
 
-  it('lanza NotFoundException si el ID no existe al buscar', () => {
-    expect(() => samplesService.findOne('id-inexistente')).toThrow(
+  it("lanza NotFoundException si no existe el identificador buscado", async () => {
+    repository.getById.mockResolvedValue(null);
+
+    await expect(samplesService.getById("inexistente")).rejects.toBeInstanceOf(
       NotFoundException,
     );
   });
 
-  it('crea una muestra con ID único y conserva sus datos y fecha', () => {
-    const dto = createSampleDto();
-    const initialIds = samplesService.findAll().map(({ id }) => id);
-    const createdSample = samplesService.create(dto);
-
-    expect(createdSample.id).toMatch(
-      /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i,
-    );
-    expect(initialIds).not.toContain(createdSample.id);
-    expect(createdSample).toMatchObject({
-      title: dto.title,
-      description: dto.description,
-      status: dto.status,
-      detectedProperties: dto.detectedProperties,
-      sector: dto.sector,
-    });
-    expect(createdSample.collectedAt).toEqual(dto.collectedAt);
-    expect(createdSample.collectedAt).toBeInstanceOf(Date);
-  });
-
-  it('actualiza parcialmente una muestra y conserva los campos omitidos', () => {
-    const existingSample = samplesService.findAll()[0];
-    const updateDto: UpdateSampleDto = { title: 'Título actualizado' };
-
-    const updatedSample = samplesService.update(existingSample.id, updateDto);
-
-    expect(updatedSample.title).toBe(updateDto.title);
-    expect(updatedSample.description).toBe(existingSample.description);
-    expect(updatedSample.status).toBe(existingSample.status);
-    expect(updatedSample.collectedAt).toEqual(existingSample.collectedAt);
-  });
-
-  it('actualiza una muestra con todos los campos proporcionados', () => {
-    const existingSample = samplesService.findAll()[0];
-    const collectedAt = new Date('2026-11-11T08:30:00.000Z');
-    const updateDto: UpdateSampleDto = {
-      title: 'Muestra completamente actualizada',
-      description: 'Nueva descripción.',
-      status: SampleStatus.Cataloged,
-      detectedProperties: [DetectedProperty.Crystalline],
+  it("normaliza el título, deduplica propiedades y conserva la fecha al crear", async () => {
+    const collectedAt = "2026-01-15T00:00:00.000Z";
+    const input: CreateSampleInput = {
+      title: "  Muestra de prueba  ",
+      description: "Descripción de la muestra de prueba.",
+      status: SampleStatus.Scanning,
+      properties: [DetectedProperty.Organic, DetectedProperty.Organic],
       collectedAt,
-      sector: Sector.AlphaSubsurface,
+      sector: Sector.AbyssalZone,
     };
 
-    const updatedSample = samplesService.update(existingSample.id, updateDto);
-
-    expect(updatedSample).toMatchObject({
-      ...updateDto,
-      id: existingSample.id,
+    await expect(samplesService.create(input)).resolves.toBe(sample);
+    expect(repository.create).toHaveBeenCalledWith({
+      ...input,
+      title: "Muestra de prueba",
+      properties: [DetectedProperty.Organic],
+      collectedAt: new Date(collectedAt),
     });
-    expect(updatedSample.collectedAt).toEqual(collectedAt);
   });
 
-  it('lanza NotFoundException si el ID no existe al actualizar', () => {
-    expect(() =>
-      samplesService.update('id-inexistente', { title: 'No existe' }),
-    ).toThrow(NotFoundException);
+  it("actualiza una muestra existente con los campos parciales indicados", async () => {
+    const input: UpdateSampleInput = { title: "Nuevo título" };
+
+    await expect(samplesService.update(sample.id, input)).resolves.toBe(sample);
+    expect(repository.update).toHaveBeenCalledWith(sample.id, input);
   });
 
-  it('elimina una muestra existente', () => {
-    const existingSample = samplesService.findAll()[0];
+  it("rechaza la actualización si no existe la muestra", async () => {
+    repository.getById.mockResolvedValue(null);
 
-    samplesService.remove(existingSample.id);
+    await expect(
+      samplesService.update("inexistente", { title: "Nuevo título" }),
+    ).rejects.toBeInstanceOf(NotFoundException);
+    expect(repository.update).not.toHaveBeenCalled();
+  });
 
-    expect(samplesService.findAll()).toHaveLength(1);
-    expect(() => samplesService.findOne(existingSample.id)).toThrow(
+  it("elimina una muestra existente", async () => {
+    await expect(samplesService.delete(sample.id)).resolves.toBeUndefined();
+    expect(repository.delete).toHaveBeenCalledWith(sample.id);
+  });
+
+  it("no elimina una muestra inexistente", async () => {
+    repository.getById.mockResolvedValue(null);
+
+    await expect(samplesService.delete("inexistente")).rejects.toBeInstanceOf(
       NotFoundException,
     );
+    expect(repository.delete).not.toHaveBeenCalled();
   });
 
-  it('lanza NotFoundException si el ID no existe al eliminar', () => {
-    expect(() => samplesService.remove('id-inexistente')).toThrow(
-      NotFoundException,
-    );
+  it("rechaza valores fuera de los enums del dominio", async () => {
+    const input: CreateSampleInput = {
+      title: "Muestra inválida",
+      description: "Descripción",
+      status: "Unknown" as CreateSampleInput["status"],
+      properties: [DetectedProperty.Organic],
+      collectedAt: "2026-01-15T00:00:00.000Z",
+      sector: Sector.NorthernCrater,
+    };
+
+    expect(() => samplesService.create(input)).toThrow(BadRequestException);
+    expect(repository.create).not.toHaveBeenCalled();
+  });
+
+  it("rechaza una muestra sin propiedades detectadas", async () => {
+    const input: CreateSampleInput = {
+      title: "Muestra sin propiedades",
+      description: "Descripción",
+      status: SampleStatus.Scanning,
+      properties: [],
+      collectedAt: "2026-01-15T00:00:00.000Z",
+      sector: Sector.NorthernCrater,
+    };
+
+    expect(() => samplesService.create(input)).toThrow(BadRequestException);
+    expect(repository.create).not.toHaveBeenCalled();
   });
 });

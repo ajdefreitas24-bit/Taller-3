@@ -1,120 +1,198 @@
-import { Args, ID, Mutation, Query, Resolver } from '@nestjs/graphql';
-import { CreateSampleInput } from './graphql/dto/create-sample_input';
-import { UpdateSampleInput } from './graphql/dto/update-sample_input';
-import { Sample } from './graphql/samples_model';
-import { SamplesService } from './samples_service';
 import { UseInterceptors } from '@nestjs/common';
+import { Args, ID, Mutation, Query, Resolver } from '@nestjs/graphql';
 import { LogOperation } from '../common/logging/log-operation.decorator';
 import { LoggingInterceptor } from '../common/logging/logging.interceptor';
+import { DetectedProperty as CatalogProperty } from './domain/enums/detected-property.enum';
+import { SampleStatus as CatalogStatus } from './domain/enums/sample-status.enum';
+import { Sector as CatalogSector } from './domain/enums/sector.enum';
+import { CreateSampleInput as GraphqlCreateSampleInput } from './graphql/dto/create-sample_input';
+import { UpdateSampleInput as GraphqlUpdateSampleInput } from './graphql/dto/update-sample_input';
+import {
+  SampleProperty as GraphqlProperty,
+  SampleSector as GraphqlSector,
+  SampleStatus as GraphqlStatus,
+} from './graphql/samples_enum';
+import { Sample as GraphqlSample } from './graphql/samples_model';
+import {
+  CreateSampleInput,
+  SampleRecord,
+  UpdateSampleInput,
+} from './sample.types';
+import { SamplesService } from './samples.service';
+
+const GRAPHQL_TO_CATALOG_STATUS: Record<GraphqlStatus, CatalogStatus> = {
+  [GraphqlStatus.Quarantined]: CatalogStatus.Quarantined,
+  [GraphqlStatus.Scanning]: CatalogStatus.Scanning,
+  [GraphqlStatus.Cataloged]: CatalogStatus.Cataloged,
+  [GraphqlStatus.Decommissioned]: CatalogStatus.Decommissioned,
+};
+
+const CATALOG_TO_GRAPHQL_STATUS: Record<CatalogStatus, GraphqlStatus> = {
+  [CatalogStatus.Quarantined]: GraphqlStatus.Quarantined,
+  [CatalogStatus.Scanning]: GraphqlStatus.Scanning,
+  [CatalogStatus.Cataloged]: GraphqlStatus.Cataloged,
+  [CatalogStatus.Decommissioned]: GraphqlStatus.Decommissioned,
+};
+
+const GRAPHQL_TO_CATALOG_PROPERTY: Record<GraphqlProperty, CatalogProperty> = {
+  [GraphqlProperty.Radioactive]: CatalogProperty.Radioactive,
+  [GraphqlProperty.Organic]: CatalogProperty.Organic,
+  [GraphqlProperty.Crystalline]: CatalogProperty.Crystalline,
+  [GraphqlProperty.Volatile]: CatalogProperty.Volatile,
+};
+
+const CATALOG_TO_GRAPHQL_PROPERTY: Record<CatalogProperty, GraphqlProperty> = {
+  [CatalogProperty.Radioactive]: GraphqlProperty.Radioactive,
+  [CatalogProperty.Organic]: GraphqlProperty.Organic,
+  [CatalogProperty.Crystalline]: GraphqlProperty.Crystalline,
+  [CatalogProperty.Volatile]: GraphqlProperty.Volatile,
+};
+
+const GRAPHQL_TO_CATALOG_SECTOR: Record<GraphqlSector, CatalogSector> = {
+  [GraphqlSector.CRATER_NORTE]: CatalogSector.NorthernCrater,
+  [GraphqlSector.SUBSUELO_ALPHA]: CatalogSector.AlphaSubsurface,
+  [GraphqlSector.ZONA_ABISAL]: CatalogSector.AbyssalZone,
+};
+
+const CATALOG_TO_GRAPHQL_SECTOR: Record<CatalogSector, GraphqlSector> = {
+  [CatalogSector.NorthernCrater]: GraphqlSector.CRATER_NORTE,
+  [CatalogSector.AlphaSubsurface]: GraphqlSector.SUBSUELO_ALPHA,
+  [CatalogSector.AbyssalZone]: GraphqlSector.ZONA_ABISAL,
+};
+
+function toCatalogCreateInput(
+  input: GraphqlCreateSampleInput,
+): CreateSampleInput {
+  return {
+    title: input.titulo,
+    description: input.descripcion,
+    status: GRAPHQL_TO_CATALOG_STATUS[input.estado],
+    properties: input.propiedades.map(
+      (property) => GRAPHQL_TO_CATALOG_PROPERTY[property],
+    ),
+    collectedAt: input.fechaRecoleccion,
+    sector: GRAPHQL_TO_CATALOG_SECTOR[input.sector],
+  };
+}
+
+function toCatalogUpdateInput(
+  input: GraphqlUpdateSampleInput,
+): UpdateSampleInput {
+  return {
+    ...(input.titulo !== undefined && { title: input.titulo }),
+    ...(input.descripcion !== undefined && { description: input.descripcion }),
+    ...(input.estado !== undefined && {
+      status: GRAPHQL_TO_CATALOG_STATUS[input.estado],
+    }),
+    ...(input.propiedades !== undefined && {
+      properties: input.propiedades.map(
+        (property) => GRAPHQL_TO_CATALOG_PROPERTY[property],
+      ),
+    }),
+    ...(input.fechaRecoleccion !== undefined && {
+      collectedAt: input.fechaRecoleccion,
+    }),
+    ...(input.sector !== undefined && {
+      sector: GRAPHQL_TO_CATALOG_SECTOR[input.sector],
+    }),
+  };
+}
+
+function toGraphqlSample(record: SampleRecord): GraphqlSample {
+  return {
+    id: record.id,
+    titulo: record.title,
+    descripcion: record.description,
+    estado: CATALOG_TO_GRAPHQL_STATUS[record.status],
+    propiedades: record.properties.map(
+      (property) => CATALOG_TO_GRAPHQL_PROPERTY[property],
+    ),
+    fechaRecoleccion: record.collectedAt,
+    sector: CATALOG_TO_GRAPHQL_SECTOR[record.sector],
+  };
+}
 
 /**
- * Exposes sample CRUD operations through GraphQL.
- * Delegates business logic to SamplesService.
+ * Exposes the Prisma-backed sample catalog through GraphQL.
  */
 @UseInterceptors(LoggingInterceptor)
-@Resolver(() => Sample)
+@Resolver(() => GraphqlSample)
 export class SamplesResolver {
-  /**
-   * Creates a resolver that delegates all sample operations to the service.
-   * @param samplesService Service containing the sample CRUD implementation.
-   */
   constructor(private readonly samplesService: SamplesService) {}
 
-  /**
-   * Lists every currently registered sample.
-   * @returns Copies of all in-memory samples.
-   */
   @LogOperation('samples.list')
-  @Query(() => [Sample], {
+  @Query(() => [GraphqlSample], {
     name: 'samples',
     description: 'Returns every registered sample.',
   })
-  samples(): Sample[] {
-    return this.samplesService.findAll();
+  async samples(): Promise<GraphqlSample[]> {
+    const records = await this.samplesService.getAll();
+    return records.map(toGraphqlSample);
   }
 
-  /**
-   * Finds one sample by its unique identifier.
-   * @param id Globally unique sample identifier.
-   * @returns The matching sample.
-   * @throws NotFoundException When no sample exists for the supplied identifier.
-   */
-  @Query(() => Sample, {
+  @Query(() => GraphqlSample, {
     name: 'sample',
     description: 'Returns a sample identified by ID.',
   })
-  sample(
+  async sample(
     @Args('id', {
       type: () => ID,
       description: 'Globally unique sample identifier.',
     })
     id: string,
-  ): Sample {
-    return this.samplesService.findOne(id);
+  ): Promise<GraphqlSample> {
+    const record = await this.samplesService.getById(id);
+    return toGraphqlSample(record);
   }
 
-  /**
-   * Creates a sample from validated input values.
-   * @param input Complete values for the new sample.
-   * @returns The newly created sample, including its generated identifier.
-   */
   @LogOperation('samples.create')
-  @Mutation(() => Sample, { description: 'Creates a new sample.' })
-  createSample(
+  @Mutation(() => GraphqlSample, { description: 'Creates a new sample.' })
+  async createSample(
     @Args('input', {
-      type: () => CreateSampleInput,
       description: 'Complete values for the new sample.',
     })
-    input: CreateSampleInput,
-  ): Sample {
-    return this.samplesService.create(input);
+    input: GraphqlCreateSampleInput,
+  ): Promise<GraphqlSample> {
+    const record = await this.samplesService.create(
+      toCatalogCreateInput(input),
+    );
+    return toGraphqlSample(record);
   }
 
-  /**
-   * Applies a partial update to an existing sample.
-   * @param id Globally unique identifier of the sample to update.
-   * @param input Fields to change; at least one field is required.
-   * @returns The updated sample.
-   * @throws NotFoundException When the sample identifier does not exist.
-   * @throws BadRequestException When no fields are supplied.
-   */
   @LogOperation('samples.update')
-  @Mutation(() => Sample, {
+  @Mutation(() => GraphqlSample, {
     description: 'Updates fields on an existing sample.',
   })
-  updateSample(
+  async updateSample(
     @Args('id', {
       type: () => ID,
       description: 'Identifier of the sample to update.',
     })
     id: string,
     @Args('input', {
-      type: () => UpdateSampleInput,
       description: 'Fields to change; at least one field is required.',
     })
-    input: UpdateSampleInput,
-  ): Sample {
-    return this.samplesService.update(id, input);
+    input: GraphqlUpdateSampleInput,
+  ): Promise<GraphqlSample> {
+    const record = await this.samplesService.update(
+      id,
+      toCatalogUpdateInput(input),
+    );
+    return toGraphqlSample(record);
   }
 
-  /**
-   * Deletes an existing sample.
-   * @param id Globally unique identifier of the sample to remove.
-   * @returns `true` after the sample is successfully deleted.
-   * @throws NotFoundException When the sample identifier does not exist.
-   */
   @LogOperation('samples.delete')
   @Mutation(() => Boolean, {
     description: 'Deletes a sample and returns true when successful.',
   })
-  deleteSample(
+  async deleteSample(
     @Args('id', {
       type: () => ID,
       description: 'Identifier of the sample to delete.',
     })
     id: string,
-  ): boolean {
-    this.samplesService.remove(id);
+  ): Promise<boolean> {
+    await this.samplesService.delete(id);
     return true;
   }
 }

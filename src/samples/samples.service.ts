@@ -10,10 +10,7 @@ import {
   EXPLORATION_SECTORS,
   SAMPLE_STATUSES,
   CreateSampleInput,
-  DetectedProperty,
-  ExplorationSector,
   SampleRecord,
-  SampleStatus,
   UpdateSampleInput,
 } from "./sample.types";
 import { SamplesRepository } from "./samples.repository";
@@ -127,12 +124,13 @@ export class SamplesService {
     if (input.properties !== undefined) {
       if (
         !Array.isArray(input.properties) ||
+        input.properties.length === 0 ||
         !input.properties.every((value) =>
           this.isOneOf(DETECTED_PROPERTIES, value),
         )
       ) {
         throw new BadRequestException(
-          `properties must contain only: ${DETECTED_PROPERTIES.join(", ")}`,
+          `properties must be a non-empty array containing only: ${DETECTED_PROPERTIES.join(", ")}`,
         );
       }
     } else if (required) {

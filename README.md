@@ -4,8 +4,9 @@ Servidor NestJS para catalogar muestras geológicas y anomalías biológicas de
 una base científica de exploración planetaria. La aplicación centraliza la
 configuración, persistencia y lógica de negocio.
 
-Las muestras se persisten en SQLite mediante Prisma; no se pierden al reiniciar
-el servidor.
+Las API REST y GraphQL comparten el mismo servicio de muestras y la persistencia
+SQLite mediante Prisma. Los cambios hechos desde cualquiera de las API se
+reflejan en la otra y permanecen después de reiniciar el servidor.
 
 ## Requisitos
 
@@ -156,12 +157,126 @@ Respuesta `200 OK`:
 
 Las excepciones HTTP se formatean mediante `HttpExceptionFilter`.
 
-## Integración de REST y GraphQL
+## API GraphQL
 
-El controlador REST delega las operaciones en `SamplesService`. La capa
-`SamplesRepository` es el único punto de acceso a Prisma. La arquitectura permite
-que otros adaptadores, como GraphQL, reutilicen el mismo servicio; el adaptador
-GraphQL no forma parte de esta rama.
+URL local: `http://localhost:3000/graphql`. La API permite consultar, crear,
+actualizar y eliminar muestras. Los nombres de campos de GraphQL están en
+español; la API REST usa los nombres en inglés descritos anteriormente.
+
+### Consultas
+
+| Operación | Descripción |
+| --------- | ----------- |
+| `samples: [Sample!]!` | Devuelve todas las muestras. |
+| `sample(id: ID!): Sample!` | Busca una muestra por su identificador. |
+
+Ejemplo para consultar el catálogo:
+
+```graphql
+query {
+  samples {
+    id
+    titulo
+    descripcion
+    estado
+    propiedades
+    fechaRecoleccion
+    sector
+  }
+}
+```
+
+Para consultar una muestra específica:
+
+```graphql
+query {
+  sample(id: "sample-001") {
+    id
+    titulo
+    estado
+    sector
+  }
+}
+```
+
+### Mutaciones
+
+| Operación | Descripción |
+| --------- | ----------- |
+| `createSample(input: CreateSampleInput!): Sample!` | Crea una muestra y genera su identificador. |
+| `updateSample(id: ID!, input: UpdateSampleInput!): Sample!` | Actualiza los campos proporcionados. |
+| `deleteSample(id: ID!): Boolean!` | Elimina la muestra y devuelve `true` si tuvo éxito. |
+
+Ejemplo de creación:
+
+```graphql
+mutation {
+  createSample(
+    input: {
+      titulo: "Fragmento basáltico del cráter"
+      descripcion: "Roca volcánica recolectada en una ladera."
+      estado: Scanning
+      propiedades: [Crystalline]
+      fechaRecoleccion: "2026-10-10T12:00:00.000Z"
+      sector: CRATER_NORTE
+    }
+  ) {
+    id
+    titulo
+    estado
+    propiedades
+    fechaRecoleccion
+    sector
+  }
+}
+```
+
+`CreateSampleInput` requiere `titulo`, `descripcion`, `estado`, `propiedades`,
+`fechaRecoleccion` y `sector`. El `id` se genera automáticamente y no se
+acepta como campo de entrada. `UpdateSampleInput` acepta uno o más campos
+opcionales; no se puede actualizar el identificador ni enviar un objeto vacío.
+Las fechas usan el escalar `DateTime` en formato ISO 8601.
+
+Ejemplo de actualización parcial:
+
+```graphql
+mutation {
+  updateSample(id: "sample-001", input: { estado: Cataloged }) {
+    id
+    estado
+  }
+}
+```
+
+Ejemplo de eliminación:
+
+```graphql
+mutation {
+  deleteSample(id: "sample-001")
+}
+```
+
+### Tipos y valores permitidos
+
+`Sample` contiene `id: ID!`, `titulo: String!`, `descripcion: String!`,
+`estado: SampleStatus!`, `propiedades: [SampleProperty!]!`,
+`fechaRecoleccion: DateTime!` y `sector: SampleSector!`.
+
+| Enum GraphQL | Valores |
+| ------------ | ------ |
+| `SampleStatus` | `Quarantined`, `Scanning`, `Cataloged`, `Decommissioned` |
+| `SampleProperty` | `Radioactive`, `Organic`, `Crystalline`, `Volatile` |
+| `SampleSector` | `CRATER_NORTE` (Cráter Norte), `SUBSUELO_ALPHA` (Subsuelo Alpha), `ZONA_ABISAL` (Zona Abisal) |
+
+### Persistencia y errores
+
+El resolver GraphQL y el controlador REST delegan en el mismo `SamplesService`,
+que usa `SamplesRepository` y Prisma para leer y guardar las muestras. Por eso,
+las muestras creadas o modificadas desde cualquiera de las API están
+disponibles en ambas. GraphQL traduce sus campos en español y sus enums al
+modelo de dominio usado por REST. Las consultas o mutaciones con un
+identificador inexistente devuelven un error GraphQL; también se rechazan los
+datos de entrada no válidos y las actualizaciones vacías.
 
 ## Calidad y aspectos transversales
 

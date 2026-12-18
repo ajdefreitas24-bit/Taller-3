@@ -17,7 +17,7 @@ import { SamplesRepository } from "../src/samples/samples.repository";
 /**
  * Pruebas de integración HTTP para los endpoints REST y sus validaciones.
  */
-describe("API HTTP (e2e)", () => {
+describe("API REST y GraphQL (e2e)", () => {
   let app: INestApplication;
   let existingSample: SampleRecord;
   const sampleRecords = new Map<string, SampleRecord>();
@@ -216,6 +216,127 @@ describe("API HTTP (e2e)", () => {
     );
     expect(response.body.collectedAt).toBe(payload.collectedAt);
     expect(response.body.createdAt).toBeUndefined();
+  });
+
+  it("consulta desde GraphQL una muestra creada mediante REST", async () => {
+    const restResponse = await request(app.getHttpServer())
+      .post("/samples")
+      .send(createSamplePayload())
+      .expect(201);
+    const graphqlResponse = await request(app.getHttpServer())
+      .post("/graphql")
+      .send({
+        query: `
+          query SampleById($id: ID!) {
+            sample(id: $id) {
+              id
+              titulo
+              estado
+              propiedades
+              sector
+            }
+          }
+        `,
+        variables: { id: restResponse.body.id },
+      })
+      .expect(200);
+
+    expect(graphqlResponse.body.errors).toBeUndefined();
+    expect(graphqlResponse.body.data.sample).toEqual({
+      id: restResponse.body.id,
+      titulo: "Muestra de integración",
+      estado: "Scanning",
+      propiedades: ["Organic"],
+      sector: "ZONA_ABISAL",
+    });
+  });
+
+  it("crea, actualiza y elimina por GraphQL y refleja los cambios en REST", async () => {
+    const createResponse = await request(app.getHttpServer())
+      .post("/graphql")
+      .send({
+        query: `
+          mutation CreateSample($input: CreateSampleInput!) {
+            createSample(input: $input) {
+              id
+              titulo
+            }
+          }
+        `,
+        variables: {
+          input: {
+            titulo: "Muestra creada por GraphQL",
+            descripcion: "Prueba de persistencia compartida.",
+            estado: "Scanning",
+            propiedades: ["Organic"],
+            fechaRecoleccion: "2026-10-10T12:00:00.000Z",
+            sector: "ZONA_ABISAL",
+          },
+        },
+      })
+      .expect(200);
+
+    expect(createResponse.body.errors).toBeUndefined();
+    const createdSample = createResponse.body.data.createSample;
+    const restReadResponse = await request(app.getHttpServer())
+      .get(`/samples/${createdSample.id}`)
+      .expect(200);
+
+    expect(restReadResponse.body.title).toBe("Muestra creada por GraphQL");
+    expect(restReadResponse.body.sector).toBe(Sector.AbyssalZone);
+
+    const updateResponse = await request(app.getHttpServer())
+      .post("/graphql")
+      .send({
+        query: `
+          mutation UpdateSample($id: ID!, $input: UpdateSampleInput!) {
+            updateSample(id: $id, input: $input) {
+              id
+              titulo
+              estado
+            }
+          }
+        `,
+        variables: {
+          id: createdSample.id,
+          input: {
+            titulo: "Muestra actualizada por GraphQL",
+            estado: "Cataloged",
+          },
+        },
+      })
+      .expect(200);
+
+    expect(updateResponse.body.errors).toBeUndefined();
+    expect(updateResponse.body.data.updateSample).toMatchObject({
+      titulo: "Muestra actualizada por GraphQL",
+      estado: "Cataloged",
+    });
+    const updatedRestResponse = await request(app.getHttpServer())
+      .get(`/samples/${createdSample.id}`)
+      .expect(200);
+    expect(updatedRestResponse.body.title).toBe(
+      "Muestra actualizada por GraphQL",
+    );
+    expect(updatedRestResponse.body.status).toBe(SampleStatus.Cataloged);
+
+    const deleteResponse = await request(app.getHttpServer())
+      .post("/graphql")
+      .send({
+        query: `
+          mutation DeleteSample($id: ID!) {
+            deleteSample(id: $id)
+          }
+        `,
+        variables: { id: createdSample.id },
+      })
+      .expect(200);
+
+    expect(deleteResponse.body.errors).toBeUndefined();
+    expect(deleteResponse.body.data.deleteSample).toBe(true);
+    await request(app.getHttpServer())
+      .get(`/samples/${createdSample.id}`)
+      .expect(404);
   });
 
   it("actualiza parcialmente una muestra y conserva los demás campos", async () => {

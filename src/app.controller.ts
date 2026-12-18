@@ -1,14 +1,16 @@
-import { Controller, Get } from '@nestjs/common';
-import { AppService } from './app.service';
+import { Controller, Get, Res } from '@nestjs/common';
+import type { Response } from 'express';
+import { join } from 'node:path';
 
-/** Exposes application-level HTTP endpoints. */
+/** Exposes the web interface and application health endpoint. */
 @Controller()
 export class AppController {
-  constructor(private readonly appService: AppService) {}
-
+  /**
+   * Serves the sample catalog interface.
+   */
   @Get()
-  getHello(): string {
-    return this.appService.getHello();
+  getHome(@Res() response: Response): void {
+    response.sendFile(join(__dirname, 'web', 'index.html'));
   }
 
   @Get('health')

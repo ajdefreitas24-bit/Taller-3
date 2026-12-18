@@ -1,12 +1,9 @@
 # Planetary Exploration Catalog
 
 Servidor NestJS para catalogar muestras geológicas y anomalías biológicas de
-una base científica de exploración planetaria. La aplicación centraliza la
-configuración, persistencia y lógica de negocio.
-
-Las API REST y GraphQL comparten el mismo servicio de muestras y la persistencia
-SQLite mediante Prisma. Los cambios hechos desde cualquiera de las API se
-reflejan en la otra y permanecen después de reiniciar el servidor.
+una base científica de exploración planetaria. Incluye una interfaz web y API
+REST y GraphQL que comparten las reglas del dominio y la persistencia SQLite
+mediante Prisma.
 
 ## Requisitos
 
@@ -15,87 +12,52 @@ reflejan en la otra y permanecen después de reiniciar el servidor.
 
 ## Inicio local
 
-```bash
+En PowerShell, desde la raíz del proyecto:
+
+```powershell
 npm install
 Copy-Item .env.example .env
 npm run prisma:migrate
-npm run start:dev
+npm start
 ```
 
-El servidor usa SQLite por defecto y escucha en `http://localhost:3000`. El
-endpoint `GET /health` sirve para comprobar que está activo.
+Abre `http://localhost:3000` para usar la interfaz o
+`http://localhost:3000/health` para comprobar el servidor. Mantén abierta la
+terminal mientras se ejecuta; detén el proceso con `Ctrl+C`.
+
+El archivo `.env` es local y no se debe subir a GitHub. `.gitignore` excluye
+`.env`, `node_modules/` y la base SQLite local. `.env.example` contiene valores
+predeterminados de ejemplo, no secretos.
 
 ## Configuración
 
-| Variable       | Descripción                                  | Valor predeterminado    |
-| -------------- | -------------------------------------------- | ----------------------- |
-| `PORT`         | Puerto HTTP (1-65535)                        | `3000`                  |
-| `DATABASE_URL` | URL de conexión de Prisma                    | `file:./dev.db`         |
+| Variable | Descripción | Valor predeterminado |
+| --- | --- | --- |
+| `PORT` | Puerto HTTP (1-65535) | `3000` |
+| `DATABASE_URL` | URL de conexión de Prisma | `file:./dev.db` |
 | `CORS_ORIGINS` | Orígenes web permitidos, separados por comas | `http://localhost:3000` |
-| `NODE_ENV`     | Entorno de ejecución                         | `development`           |
+| `NODE_ENV` | Entorno de ejecución | `development` |
+
+## Interfaz web
+
+La interfaz está en `http://localhost:3000`. Permite seleccionar REST o
+GraphQL, listar y buscar muestras, y crear, editar o eliminar registros. Ambas
+opciones consultan el mismo catálogo.
 
 ## API REST
 
-URL base local: `http://localhost:3000`.
+URL base: `http://localhost:3000`.
 
-| Método   | Ruta           | Descripción                                          | Respuesta exitosa |
-| -------- | -------------- | ---------------------------------------------------- | ----------------- |
-| `GET`    | `/health`      | Comprueba que el servidor HTTP está activo.          | `200 OK`          |
-| `GET`    | `/samples`     | Lista todas las muestras.                            | `200 OK`          |
-| `GET`    | `/samples/:id` | Consulta una muestra por identificador.              | `200 OK`          |
-| `POST`   | `/samples`     | Crea una muestra; el identificador lo genera Prisma. | `201 Created`     |
-| `PATCH`  | `/samples/:id` | Actualiza parcialmente una muestra existente.        | `200 OK`          |
-| `DELETE` | `/samples/:id` | Elimina una muestra existente.                       | `204 No Content`  |
+| Método | Ruta | Acción |
+| --- | --- | --- |
+| `GET` | `/health` | Comprobar que el servidor está activo |
+| `GET` | `/samples` | Listar todas las muestras |
+| `GET` | `/samples/:id` | Consultar una muestra por identificador |
+| `POST` | `/samples` | Crear una muestra |
+| `PATCH` | `/samples/:id` | Actualizar parcialmente una muestra |
+| `DELETE` | `/samples/:id` | Eliminar una muestra |
 
-## Modelo de muestra
-
-La respuesta REST representa una muestra con los siguientes campos:
-
-| Campo                | Tipo JSON         | Obligatorio al crear | Descripción                                                        |
-| -------------------- | ----------------- | -------------------- | ------------------------------------------------------------------ |
-| `id`                 | `string`          | No; lo genera Prisma | Identificador único de la muestra.                                 |
-| `title`              | `string`          | Sí                   | Título descriptivo; no puede estar vacío.                          |
-| `description`        | `string`          | Sí                   | Descripción de la muestra; no puede estar vacía.                   |
-| `status`             | `string` enum     | Sí                   | Estado actual de análisis o catalogación.                          |
-| `detectedProperties` | `string[]` enum   | Sí                   | Propiedades detectadas; debe ser un arreglo no vacío.              |
-| `collectedAt`        | `string` de fecha | Sí                   | Fecha y hora válidas de recolección; se envía en formato ISO 8601. |
-| `sector`             | `string` enum     | Sí                   | Sector o bioma donde se recolectó la muestra.                      |
-
-En las solicitudes `PATCH`, todos los campos del cuerpo son opcionales. El
-identificador no se puede actualizar. Prisma también mantiene `createdAt` y
-`updatedAt` en el modelo persistente, pero esos campos no forman parte de la
-respuesta del adaptador REST.
-
-El esquema de persistencia se define en `prisma/schema.prisma`. Las propiedades
-detectadas se guardan en la tabla relacionada `SampleProperty`.
-
-### Valores permitidos
-
-**Estado (`status`)**
-
-- `Quarantined`
-- `Scanning`
-- `Cataloged`
-- `Decommissioned`
-
-**Propiedades detectadas (`detectedProperties`)**
-
-- `Radioactive`
-- `Organic`
-- `Crystalline`
-- `Volatile`
-
-**Sector (`sector`)**
-
-- `Cráter Norte`
-- `Subsuelo Alpha`
-- `Zona Abisal`
-
-## Ejemplos HTTP
-
-### Crear una muestra
-
-Solicitud a `POST /samples`:
+Ejemplo de creación en `POST /samples`:
 
 ```json
 {
@@ -108,69 +70,15 @@ Solicitud a `POST /samples`:
 }
 ```
 
-Respuesta `201 Created` (el identificador es generado por Prisma):
-
-```json
-{
-  "id": "cm9z7q3d90000a1b2c3d4e5f6",
-  "title": "Fragmento basáltico del cráter",
-  "description": "Muestra de roca volcánica recolectada en una ladera.",
-  "status": "Scanning",
-  "detectedProperties": ["Crystalline"],
-  "collectedAt": "2026-10-10T12:00:00.000Z",
-  "sector": "Cráter Norte"
-}
-```
-
-### Actualizar una muestra
-
-`PATCH /samples/:id` acepta solo los campos que se desean cambiar. Por ejemplo,
-solicitud a `PATCH /samples/cm9z7q3d90000a1b2c3d4e5f6`:
-
-```json
-{
-  "status": "Cataloged"
-}
-```
-
-Respuesta `200 OK`:
-
-```json
-{
-  "id": "cm9z7q3d90000a1b2c3d4e5f6",
-  "title": "Fragmento basáltico del cráter",
-  "description": "Muestra de roca volcánica recolectada en una ladera.",
-  "status": "Cataloged",
-  "detectedProperties": ["Crystalline"],
-  "collectedAt": "2026-10-10T12:00:00.000Z",
-  "sector": "Cráter Norte"
-}
-```
-
-## Errores HTTP
-
-- `400 Bad Request`: el `ValidationPipe` global rechaza campos requeridos
-  ausentes, valores de enum inválidos, fechas incorrectas, arreglos vacíos de
-  propiedades detectadas y propiedades desconocidas.
-- `404 Not Found`: se devuelve cuando el identificador consultado, actualizado o
-  eliminado no existe.
-
-Las excepciones HTTP se formatean mediante `HttpExceptionFilter`.
+El servidor genera el identificador. En `PATCH`, todos los campos son
+opcionales; el identificador no se puede actualizar.
 
 ## API GraphQL
 
-URL local: `http://localhost:3000/graphql`. La API permite consultar, crear,
-actualizar y eliminar muestras. Los nombres de campos de GraphQL están en
-español; la API REST usa los nombres en inglés descritos anteriormente.
+Endpoint: `POST http://localhost:3000/graphql`. Los nombres de campos
+GraphQL están en español; REST usa los nombres en inglés.
 
-### Consultas
-
-| Operación | Descripción |
-| --------- | ----------- |
-| `samples: [Sample!]!` | Devuelve todas las muestras. |
-| `sample(id: ID!): Sample!` | Busca una muestra por su identificador. |
-
-Ejemplo para consultar el catálogo:
+Consulta del catálogo:
 
 ```graphql
 query {
@@ -186,7 +94,7 @@ query {
 }
 ```
 
-Para consultar una muestra específica:
+Consulta individual:
 
 ```graphql
 query {
@@ -199,15 +107,8 @@ query {
 }
 ```
 
-### Mutaciones
-
-| Operación | Descripción |
-| --------- | ----------- |
-| `createSample(input: CreateSampleInput!): Sample!` | Crea una muestra y genera su identificador. |
-| `updateSample(id: ID!, input: UpdateSampleInput!): Sample!` | Actualiza los campos proporcionados. |
-| `deleteSample(id: ID!): Boolean!` | Elimina la muestra y devuelve `true` si tuvo éxito. |
-
-Ejemplo de creación:
+Las mutaciones disponibles son `createSample`, `updateSample` y
+`deleteSample`. Ejemplo de creación:
 
 ```graphql
 mutation {
@@ -224,79 +125,55 @@ mutation {
     id
     titulo
     estado
-    propiedades
-    fechaRecoleccion
-    sector
   }
 }
 ```
 
-`CreateSampleInput` requiere `titulo`, `descripcion`, `estado`, `propiedades`,
-`fechaRecoleccion` y `sector`. El `id` se genera automáticamente y no se
-acepta como campo de entrada. `UpdateSampleInput` acepta uno o más campos
-opcionales; no se puede actualizar el identificador ni enviar un objeto vacío.
-Las fechas usan el escalar `DateTime` en formato ISO 8601.
+## Modelo de muestra
 
-Ejemplo de actualización parcial:
+Cada registro contiene identificador, título, descripción, estado, propiedades
+detectadas, fecha de recolección y sector.
 
-```graphql
-mutation {
-  updateSample(id: "sample-001", input: { estado: Cataloged }) {
-    id
-    estado
-  }
-}
-```
+| Campo | Valores |
+| --- | --- |
+| Estado | `Quarantined`, `Scanning`, `Cataloged`, `Decommissioned` |
+| Propiedades | `Radioactive`, `Organic`, `Crystalline`, `Volatile` |
+| Sector REST | `Cráter Norte`, `Subsuelo Alpha`, `Zona Abisal` |
+| Sector GraphQL | `CRATER_NORTE`, `SUBSUELO_ALPHA`, `ZONA_ABISAL` |
 
-Ejemplo de eliminación:
-
-```graphql
-mutation {
-  deleteSample(id: "sample-001")
-}
-```
-
-### Tipos y valores permitidos
-
-`Sample` contiene `id: ID!`, `titulo: String!`, `descripcion: String!`,
-`estado: SampleStatus!`, `propiedades: [SampleProperty!]!`,
-`fechaRecoleccion: DateTime!` y `sector: SampleSector!`.
-
-| Enum GraphQL | Valores |
-| ------------ | ------ |
-| `SampleStatus` | `Quarantined`, `Scanning`, `Cataloged`, `Decommissioned` |
-| `SampleProperty` | `Radioactive`, `Organic`, `Crystalline`, `Volatile` |
-| `SampleSector` | `CRATER_NORTE` (Cráter Norte), `SUBSUELO_ALPHA` (Subsuelo Alpha), `ZONA_ABISAL` (Zona Abisal) |
-
-### Persistencia y errores
-
-El resolver GraphQL y el controlador REST delegan en el mismo `SamplesService`,
-que usa `SamplesRepository` y Prisma para leer y guardar las muestras. Por eso,
-las muestras creadas o modificadas desde cualquiera de las API están
-disponibles en ambas. GraphQL traduce sus campos en español y sus enums al
-modelo de dominio usado por REST. Las consultas o mutaciones con un
-identificador inexistente devuelven un error GraphQL; también se rechazan los
-datos de entrada no válidos y las actualizaciones vacías.
+Prisma define el esquema en `prisma/schema.prisma` y guarda las propiedades en
+una tabla relacionada. REST y GraphQL delegan en el mismo servicio y
+repositorio, por lo que comparten los registros.
 
 ## Calidad y aspectos transversales
 
-- `LoggingInterceptor` registra método, ruta, resultado y duración para las
+- `LoggingInterceptor` registra método, ruta, resultado y duración de las
   peticiones HTTP como preocupación transversal (AOP).
+- `LogOperation` y el interceptor de GraphQL registran las operaciones de
+  catálogo, duración y resultado.
 - `HttpExceptionFilter` centraliza el formato y registro de errores HTTP.
-- `ValidationPipe` global transforma y valida los DTOs de entrada.
-- La configuración se carga desde `.env`; no se deben subir secretos.
+- `ValidationPipe` y los DTOs validan entradas; el servicio también valida las
+  reglas del dominio.
+- Los DTOs, modelos y entidades documentan sus responsabilidades con JSDoc.
+- La interfaz muestra el contenido de registros como texto, no como HTML.
+
+## GitFlow
+
+`main` contiene versiones estables, `develop` integra cambios y cada función
+se desarrolla en una rama `feature/*`. Integra las ramas de función a
+`develop` mediante Pull Request. Prepara versiones en ramas `release/*` y
+fusiónalas en `main` y `develop`.
 
 ## Comandos
 
 ```bash
+npm start               # iniciar el servidor
 npm run start:dev       # modo desarrollo
-npm run build           # compilación
+npm run build           # compilar y copiar la interfaz web
 npm run start:prod      # ejecutar la compilación
 npm run prisma:generate # generar cliente Prisma
-npm run prisma:migrate  # crear/actualizar la base local
-npm run prisma:studio   # explorar los datos con Prisma Studio
-npm test                # pruebas unitarias e integración HTTP
-npm run test:e2e        # pruebas de integración HTTP
-npm run test:watch      # Jest en modo de observación
-npm run test:cov        # reporte de cobertura
+npm run prisma:migrate  # crear o actualizar la base local
+npm test                # pruebas unitarias
+npm run test:e2e        # pruebas end-to-end
+npm run lint            # revisar estilo y tipos
 ```

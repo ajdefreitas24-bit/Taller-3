@@ -5,7 +5,6 @@ import { GraphQLModule } from '@nestjs/graphql';
 import { createObserveModule } from '@nestjs/observe';
 import { join } from 'node:path';
 import { AppController } from './app.controller';
-import { AppService } from './app.service';
 import { validateEnvironment } from './config/validate-environment';
 import { PrismaModule } from './prisma/prisma.module';
 import { SamplesModule } from './samples/samples.module';
@@ -32,6 +31,5 @@ export const { ObserveModule, ObserveInstrument } = createObserveModule();
     SamplesModule,
   ],
   controllers: [AppController],
-  providers: [AppService],
 })
 export class AppModule {}

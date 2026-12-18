@@ -1,0 +1,33 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "sqlite"
+  url      = env("DATABASE_URL")
+}
+
+model Sample {
+  id            String            @id @default(cuid())
+  title         String
+  description   String
+  status        String
+  collectedAt   DateTime
+  sector        String
+  properties    SampleProperty[]
+  createdAt     DateTime          @default(now())
+  updatedAt     DateTime          @updatedAt
+
+  @@index([status])
+  @@index([sector])
+  @@index([collectedAt])
+}
+
+model SampleProperty {
+  sampleId String
+  value    String
+  sample   Sample @relation(fields: [sampleId], references: [id], onDelete: Cascade)
+
+  @@id([sampleId, value])
+  @@index([value])
+}

@@ -1,10 +1,19 @@
-import { Module } from '@nestjs/common';
-import { SamplesModule } from './samples/samples.module';
+import { Module } from "@nestjs/common";
+import { ConfigModule } from "@nestjs/config";
+import { validateEnvironment } from "./config/validate-environment";
+import { PrismaModule } from "./prisma/prisma.module";
+import { SamplesModule } from "./samples/samples.module";
+import { AppController } from "./app.controller";
 
-/**
- * Módulo raíz que reúne los módulos de la API.
- */
 @Module({
-  imports: [SamplesModule],
+  imports: [
+    ConfigModule.forRoot({
+      isGlobal: true,
+      validate: validateEnvironment,
+    }),
+    PrismaModule,
+    SamplesModule,
+  ],
+  controllers: [AppController],
 })
 export class AppModule {}
